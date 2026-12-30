@@ -778,6 +778,45 @@ class PlatformUtilityTests(unittest.TestCase):
             finally:
                 t2.stop()
 
+    def test_build_autostart_command_frozen_and_script_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            exe_path = tmp_path / "PopupBlocker.exe"
+            default_cfg = tmp_path / "config.json"
+            custom_cfg = tmp_path / "custom" / "my.json"
+
+            cmd_frozen_default = win_api.build_autostart_command(
+                str(exe_path),
+                config_path=default_cfg,
+                frozen=True,
+                executable=str(exe_path),
+            )
+            self.assertEqual(
+                cmd_frozen_default.lower(),
+                f'"{exe_path.resolve()}" --minimized'.lower(),
+            )
+            self.assertNotIn("pythonw", cmd_frozen_default.lower())
+
+            cmd_frozen_custom = win_api.build_autostart_command(
+                str(exe_path),
+                config_path=custom_cfg,
+                frozen=True,
+                executable=str(exe_path),
+            )
+            self.assertIn(
+                f'--config "{custom_cfg.resolve()}"'.lower(),
+                cmd_frozen_custom.lower(),
+            )
+
+            script_path = tmp_path / "main.py"
+            cmd_script = win_api.build_autostart_command(
+                str(script_path),
+                config_path=default_cfg,
+                frozen=False,
+            )
+            self.assertIn(str(script_path.resolve()).lower(), cmd_script.lower())
+            self.assertTrue(cmd_script.endswith("--minimized"))
+
 
 @unittest.skipUnless(IS_WINDOWS and HAS_PYWIN32, "Requires Windows desktop environment")
 class LiveEndToEndTests(unittest.TestCase):

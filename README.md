@@ -94,7 +94,10 @@
 
 ## 环境要求与快速开始
 
-### 环境要求
+### 下载开箱即用版本（推荐，免装 Python）
+直接前往 **[GitHub Releases](https://github.com/mooncancer0721-max/Downloads/releases)** 下载独立单文件版 `PopupBlocker.exe`（内嵌 Google Material Design 四色盾牌图标），双击即可运行；配置文件 `config.json` 默认保存在同目录（若目录只读则自动回退到 `%LOCALAPPDATA%\PopupBlocker`）。
+
+### 源码运行环境要求
 - **操作系统**：Windows 10 / 11（实时监听与窗口拦截依赖 Win32 API；Linux / macOS 仅可运行规则单测与 `--check-env`）。
 - **Python 版本**：Python 3.10+（推荐 **3.12**，需包含 `tkinter`）。
 - **依赖**（见 `popup-blocker/requirements.txt`）：

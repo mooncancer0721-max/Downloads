@@ -828,6 +828,29 @@ def is_autostart_enabled(app_name: str = DEFAULT_APP_NAME) -> bool:
         return False
 
 
+def build_autostart_command(
+    script_path: str,
+    config_path: Optional[str | Path] = None,
+    frozen: Optional[bool] = None,
+    executable: Optional[str] = None,
+) -> str:
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else bool(frozen)
+    if is_frozen:
+        exe = os.path.abspath(executable or sys.executable)
+        cmd = f'"{exe}" --minimized'
+        default_cfg = (Path(exe).resolve().parent / "config.json").resolve()
+    else:
+        pythonw = _get_pythonw_path()
+        abs_script = os.path.abspath(script_path)
+        cmd = f'"{pythonw}" "{abs_script}" --minimized'
+        default_cfg = (Path(script_path).resolve().parent / "config.json").resolve()
+    if config_path is not None:
+        target_cfg = Path(config_path).resolve()
+        if target_cfg != default_cfg:
+            cmd += f' --config "{target_cfg}"'
+    return cmd
+
+
 def set_autostart(
     enabled: bool,
     script_path: str,
@@ -842,14 +865,7 @@ def set_autostart(
         winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_SET_VALUE
     ) as key:
         if enabled:
-            pythonw = _get_pythonw_path()
-            abs_script = os.path.abspath(script_path)
-            cmd = f'"{pythonw}" "{abs_script}" --minimized'
-            if config_path is not None:
-                default_cfg = (Path(script_path).resolve().parent / "config.json").resolve()
-                target_cfg = Path(config_path).resolve()
-                if target_cfg != default_cfg:
-                    cmd += f' --config "{target_cfg}"'
+            cmd = build_autostart_command(script_path, config_path=config_path)
             winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, cmd)
         else:
             try:

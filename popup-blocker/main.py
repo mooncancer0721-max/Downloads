@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import platform
 import signal
 import sys
@@ -126,8 +127,28 @@ def _run_cli(config_path: Path, dry_run: bool) -> int:
     return 0
 
 
+def resolve_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        probe = exe_dir / f".pb_write_probe_{os.getpid()}"
+        try:
+            probe.write_text("", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return exe_dir
+        except OSError:
+            fallback = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "PopupBlocker"
+            fallback.mkdir(parents=True, exist_ok=True)
+            return fallback
+    return Path(__file__).resolve().parent
+
+
 def main() -> int:
-    base_dir = Path(__file__).resolve().parent
+    base_dir = resolve_base_dir()
+    entry_path = (
+        Path(sys.executable).resolve()
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve()
+    )
 
     parser = argparse.ArgumentParser(description="Windows 弹窗广告拦截器")
     parser.add_argument("--minimized", action="store_true", help="启动时最小化到系统托盘")
@@ -186,7 +207,7 @@ def main() -> int:
 
         app = PopupBlockerApp(
             config_path=args.config,
-            script_path=Path(__file__).resolve(),
+            script_path=entry_path,
             minimized=args.minimized,
             dry_run=args.dry_run,
         )
