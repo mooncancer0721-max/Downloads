@@ -6,7 +6,7 @@
 
 **纯本地 · 零捆绑 · 静默驻留 · Win32 双引擎实时拦截桌面弹窗广告**
 
-[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-1A73E8.svg?logo=github)](https://github.com/mooncancer0721-max/Downloads/releases/tag/v1.0.0)
+[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-1A73E8.svg?logo=github)](https://github.com/mooncancer0721-max/popup-ad-blocker/releases/tag/v1.0.0)
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-EA4335.svg)](LICENSE)
 ![Platform: Windows 10 / 11](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6.svg?logo=windows)
 ![Python: 3.10+ (3.12)](https://img.shields.io/badge/Python-3.10%2B%20(3.12)-3776AB.svg?logo=python&logoColor=white)
@@ -75,7 +75,7 @@ flowchart LR
 
 无需安装 Python 或任何依赖：
 
-1. 前往 **[GitHub Releases（v1.0.0）](https://github.com/mooncancer0721-max/Downloads/releases/tag/v1.0.0)** 下载 **`PopupBlocker.exe`**（约 30 MB）。
+1. 前往 **[GitHub Releases（v1.0.0）](https://github.com/mooncancer0721-max/popup-ad-blocker/releases/tag/v1.0.0)** 下载 **`PopupBlocker.exe`**（约 30 MB）。
 2. 将 `PopupBlocker.exe` 放到任意固定文件夹（如 `D:\Tools\PopupBlocker\`），双击运行。
 3. 关闭主窗口后程序自动缩进右下角系统托盘静默守护；想打开界面时，**双击右下角 Google 四色盾牌图标**即可。
 4. 配置文件 `config.json` 默认保存在 `PopupBlocker.exe` 同目录（便携模式）；若放在 `Program Files` 等只读目录，会自动回退到 `%LOCALAPPDATA%\PopupBlocker\config.json`。
@@ -96,8 +96,8 @@ flowchart LR
 
 ```powershell
 # 1. 克隆仓库并进入源码目录
-git clone https://github.com/mooncancer0721-max/Downloads.git
-cd Downloads\popup-blocker
+git clone https://github.com/mooncancer0721-max/popup-ad-blocker.git
+cd popup-ad-blocker\popup-blocker
 
 # 2. 安装依赖并执行环境自检
 python -m pip install -r requirements.txt
