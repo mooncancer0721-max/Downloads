@@ -5,6 +5,8 @@ import threading
 from pathlib import Path
 from typing import Callable, Optional
 
+from win_api import WM_WAKE_INSTANCE
+
 try:
     import win32api  # type: ignore[import-not-found]
     import win32con  # type: ignore[import-not-found]
@@ -160,6 +162,7 @@ class SystemTrayIcon:
         cache_dir: Path,
         on_action: Callable[[str], None],
         tooltip: str = "弹窗广告拦截器",
+        class_name: Optional[str] = None,
     ) -> None:
         self._cache_dir = Path(cache_dir)
         self._on_action = on_action
@@ -178,7 +181,7 @@ class SystemTrayIcon:
         self._ready = threading.Event()
         self._init_ok = False
         self._running = False
-        self._class_name = "PopupBlockerTrayWindow"
+        self._class_name = class_name or f"PopupBlockerTrayWindow_{id(self)}"
 
     def start(self) -> bool:
         if not HAS_PYWIN32:
@@ -346,6 +349,10 @@ class SystemTrayIcon:
                     pass
                 self._hwnd = None
             self._destroy_icons()
+            try:
+                win32gui.UnregisterClass(self._class_name, hinst)
+            except Exception:
+                pass
 
     def _show_menu(self) -> None:
         if not self._hwnd or not HAS_PYWIN32:
@@ -388,6 +395,9 @@ class SystemTrayIcon:
                 self._add_tray_icon()
             except Exception:
                 pass
+            return 0
+        if msg == WM_WAKE_INSTANCE:
+            self._on_action("show")
             return 0
         if msg == WM_TRAYICON:
             if lparam == win32con.WM_LBUTTONDBLCLK:

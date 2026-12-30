@@ -131,6 +131,12 @@ _BUILTIN_AD_PROCESSES: list[tuple[str, str]] = [
 _CAMEL_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
 _NON_ALNUM_SPLIT_RE = re.compile(r"[^a-zA-Z0-9]+")
 
+_CONCAT_SAFE_SUFFIXES = frozenset({"news", "adpop", "notify", "tips", "promo", "popup"})
+_CONCAT_GUARDED_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "pop": ("lollipop", "hiphop", "synthpop", "kpop", "jpop"),
+    "mini": ("gemini", "domini", "homini", "termini", "lumini"),
+}
+
 
 def _safe_int(
     value: object,
@@ -703,6 +709,16 @@ class RuleEvaluator:
                     return kw.raw
                 if kw.lower == stem_lower or kw.lower in proc_tokens:
                     return kw.raw
+                if len(stem_lower) > len(kw.lower):
+                    if kw.lower in _CONCAT_SAFE_SUFFIXES and stem_lower.endswith(kw.lower):
+                        return kw.raw
+                    guarded = _CONCAT_GUARDED_SUFFIXES.get(kw.lower)
+                    if (
+                        guarded is not None
+                        and stem_lower.endswith(kw.lower)
+                        and not stem_lower.endswith(guarded)
+                    ):
+                        return kw.raw
             else:
                 if kw.lower in title_lower or kw.lower in proc_lower:
                     return kw.raw

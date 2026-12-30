@@ -20,7 +20,13 @@ from rules import (
     validate_rule,
 )
 from tray import SystemTrayIcon
-from win_api import Win32Backend, WindowInfo, is_autostart_enabled, set_autostart
+from win_api import (
+    Win32Backend,
+    WindowInfo,
+    get_tray_class_name,
+    is_autostart_enabled,
+    set_autostart,
+)
 
 # Dark-slate palette
 BG_ROOT = "#12141c"
@@ -381,6 +387,7 @@ class PopupBlockerApp:
             self.tray = SystemTrayIcon(
                 cache_dir=cache_dir,
                 on_action=self._enqueue_tray_action,
+                class_name=get_tray_class_name(self.config_path),
             )
 
         self.root = tk.Tk()
@@ -509,11 +516,7 @@ class PopupBlockerApp:
             fg=TEXT_MUTED,
             font=("Microsoft YaHei UI", 9),
         ).pack(side=tk.LEFT, padx=(0, 6))
-        initial_mode_label = (
-            MODE_LABELS["observe"]
-            if self._dry_run
-            else MODE_LABELS.get(self.config.heuristic.mode, "标准拦截")
-        )
+        initial_mode_label = MODE_LABELS.get(self.config.heuristic.mode, "标准拦截")
         self._mode_var = tk.StringVar(value=initial_mode_label)
         self._mode_combo = ttk.Combobox(
             right,
@@ -911,7 +914,10 @@ class PopupBlockerApp:
     def _refresh_header(self) -> None:
         if self.config.enabled:
             if self._dry_run:
-                self._status_pill.configure(text="● 仅观察 (Dry-Run)", bg="#3a3014", fg=AMBER)
+                mode_label = MODE_LABELS.get(self.config.heuristic.mode, "标准拦截")
+                self._status_pill.configure(
+                    text=f"● 仅观察 (Dry-Run · {mode_label})", bg="#3a3014", fg=AMBER
+                )
             elif self.config.heuristic.mode == "observe":
                 self._status_pill.configure(text="● 仅观察记录", bg="#3a3014", fg=AMBER)
             else:
@@ -944,7 +950,7 @@ class PopupBlockerApp:
         changed, stats = self._sync_counters_to_config()
         for key, var in self._stat_vars.items():
             var.set(str(stats.get(key, 0)))
-        if changed:
+        if changed and not self._dry_run:
             try:
                 self.store.save(self.config)
             except OSError:
@@ -998,7 +1004,8 @@ class PopupBlockerApp:
 
     def _persist_and_apply(self) -> None:
         self._sync_counters_to_config()
-        self.store.save(self.config)
+        if not self._dry_run:
+            self.store.save(self.config)
         self.engine.update_config(self.config)
         self._refresh_header()
         self._refresh_stats()
@@ -1010,9 +1017,6 @@ class PopupBlockerApp:
 
     def _on_mode_change(self, _event: tk.Event) -> None:
         mode = LABEL_TO_MODE.get(self._mode_var.get(), "standard")
-        if self._dry_run:
-            self._dry_run = False
-            self.engine.set_dry_run(False)
         self.config.heuristic.mode = mode
         self._persist_and_apply()
 
@@ -1083,10 +1087,10 @@ class PopupBlockerApp:
         if dlg.result_rule is None:
             return
         self.config.rules.insert(0, dlg.result_rule)
-        self._persist_and_apply()
-        self._refresh_rules_tree()
         if dlg.close_now:
             self.engine.act_on_window(info, dlg.result_rule)
+        self._persist_and_apply()
+        self._refresh_rules_tree()
 
     def _get_selected_record(self) -> Optional[InterceptionRecord]:
         sel = self._log_tree.selection()
@@ -1266,7 +1270,11 @@ class PopupBlockerApp:
         try:
             current_autostart = is_autostart_enabled()
             if desired_autostart != current_autostart:
-                set_autostart(desired_autostart, str(self.script_path))
+                set_autostart(
+                    desired_autostart,
+                    str(self.script_path),
+                    config_path=self.config_path,
+                )
         except Exception as exc:
             messagebox.showwarning("开机自启设置失败", f"无法修改注册表：{exc}", parent=self.root)
 
@@ -1361,11 +1369,12 @@ class PopupBlockerApp:
             self._picker.close()
             self._picker = None
         self.engine.stop()
-        try:
-            self._sync_counters_to_config()
-            self.store.save(self.config)
-        except Exception:
-            pass
+        if not self._dry_run:
+            try:
+                self._sync_counters_to_config()
+                self.store.save(self.config)
+            except Exception:
+                pass
         if self.tray is not None:
             self.tray.stop()
             self.tray = None

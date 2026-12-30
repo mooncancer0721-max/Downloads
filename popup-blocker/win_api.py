@@ -81,6 +81,7 @@ SHELL_EXCLUDED_CLASSES = frozenset(
 
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 DEFAULT_APP_NAME = "PopupBlockerGuard"
+WM_WAKE_INSTANCE = (win32con.WM_USER + 21) if win32con is not None else (0x0400 + 21)
 
 HAS_WIN32_CTYPES = hasattr(ctypes, "windll") and hasattr(ctypes, "WINFUNCTYPE")
 
@@ -364,7 +365,10 @@ class Win32Backend:
                 try:
                     exe = proc.exe() or ""
                 except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
-                    exe = ""
+                    fb_name, fb_exe = _query_process_image_via_win32(pid)
+                    exe = fb_exe
+                    if not name:
+                        name = fb_name
             except psutil.AccessDenied:
                 name, exe = _query_process_image_via_win32(pid)
             except (psutil.NoSuchProcess, OSError):
@@ -388,6 +392,14 @@ class Win32Backend:
             return False
         try:
             return bool(win32gui.IsWindow(hwnd))
+        except Exception:
+            return False
+
+    def is_window_visible(self, hwnd: int) -> bool:
+        if not HAS_PYWIN32 or not hwnd:
+            return False
+        try:
+            return bool(win32gui.IsWindow(hwnd) and win32gui.IsWindowVisible(hwnd))
         except Exception:
             return False
 
@@ -691,12 +703,33 @@ class WinEventWatcher:
         self.started_ok = False
 
 
+def _config_digest(config_path: str | Path) -> str:
+    resolved = str(Path(config_path).resolve()).lower()
+    return hashlib.sha1(resolved.encode("utf-8")).hexdigest()[:12]
+
+
+def get_tray_class_name(config_path: str | Path) -> str:
+    return f"PopupBlockerTray_{_config_digest(config_path)}"
+
+
+def wake_existing_instance(config_path: str | Path) -> bool:
+    if not HAS_PYWIN32 or win32gui is None:
+        return False
+    try:
+        hwnd = win32gui.FindWindow(get_tray_class_name(config_path), None)
+        if not hwnd:
+            return False
+        win32gui.PostMessage(hwnd, WM_WAKE_INSTANCE, 0, 0)
+        return True
+    except Exception:
+        return False
+
+
 class SingleInstanceGuard:
     """Per-config-path single-instance lock using a named Win32 mutex or flock on POSIX."""
 
     def __init__(self, config_path: str | Path) -> None:
-        resolved = str(Path(config_path).resolve()).lower()
-        digest = hashlib.sha1(resolved.encode("utf-8")).hexdigest()[:12]
+        digest = _config_digest(config_path)
         self.name = f"Local\\{DEFAULT_APP_NAME}_{digest}"
         self._mutex_handle: Any = None
         self._lock_file: Any = None
@@ -794,7 +827,10 @@ def is_autostart_enabled(app_name: str = DEFAULT_APP_NAME) -> bool:
 
 
 def set_autostart(
-    enabled: bool, script_path: str, app_name: str = DEFAULT_APP_NAME
+    enabled: bool,
+    script_path: str,
+    app_name: str = DEFAULT_APP_NAME,
+    config_path: Optional[str | Path] = None,
 ) -> None:
     if winreg is None:
         raise RuntimeError("当前环境不支持 Windows 注册表操作。")
@@ -807,6 +843,11 @@ def set_autostart(
             pythonw = _get_pythonw_path()
             abs_script = os.path.abspath(script_path)
             cmd = f'"{pythonw}" "{abs_script}" --minimized'
+            if config_path is not None:
+                default_cfg = (Path(script_path).resolve().parent / "config.json").resolve()
+                target_cfg = Path(config_path).resolve()
+                if target_cfg != default_cfg:
+                    cmd += f' --config "{target_cfg}"'
             winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, cmd)
         else:
             try:

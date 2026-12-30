@@ -110,10 +110,12 @@ class WindowPicker:
         self._hud.update_idletasks()
         self._make_click_through(self._hud)
 
+        self._hud.update_idletasks()
         primary_w = parent.winfo_screenwidth()
         hud_w = max(560, self._hud.winfo_reqwidth())
+        hud_h = max(68, self._hud.winfo_reqheight() + 6)
         hud_x = max(20, (primary_w - hud_w) // 2)
-        self._hud.geometry(f"{hud_w}x68+{hud_x}+24")
+        self._hud.geometry(f"{hud_w}x{hud_h}+{hud_x}+24")
 
         self._overlay.lift()
         self._highlight.lift()

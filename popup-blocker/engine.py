@@ -35,6 +35,7 @@ class PopupBlockerEngine:
     BLOCK_COOLDOWN_SEC = 2.0
     RETRY_BACKOFF_SECS = (2.0, 6.0)
     MAX_CLOSE_KILL_ATTEMPTS = 3
+    ACTION_STATE_TTL_SEC = 60.0
     EXEMPT_TTL_SEC = 3600.0
     LOG_COOLDOWN_SEC = 30.0
 
@@ -180,6 +181,7 @@ class PopupBlockerEngine:
         with self._config_lock:
             evaluator = self._evaluator
             dry_run = self._dry_run
+            observe_mode = self._config.heuristic.mode == "observe"
 
         if win.pid == self._own_pid or evaluator.is_system_protected(win.process_name):
             return None
@@ -187,20 +189,31 @@ class PopupBlockerEngine:
         action = rule.action if rule.action in VALID_ACTIONS else "close"
         if action == "kill" and evaluator.is_whitelisted(win.process_name):
             action = "close"
-        if dry_run:
+        if dry_run or observe_mode:
             action = "log_only"
+
+        now = time.monotonic()
+        if action != "log_only":
+            with self._state_lock:
+                state = self._action_state.get(win.hwnd)
+                if state is not None:
+                    s_pid, _s_action, s_ts, _s_attempts = state
+                    if s_pid == win.pid and (now - s_ts) < self.BLOCK_COOLDOWN_SEC:
+                        return None
+                self._action_state[win.hwnd] = (win.pid, action, now, 1)
 
         executed_ok = self._execute_action(action, win)
         if action != "log_only" and not executed_ok:
+            with self._state_lock:
+                cur = self._action_state.get(win.hwnd)
+                if cur is not None and cur[0] == win.pid and cur[2] == now:
+                    self._action_state.pop(win.hwnd, None)
             return None
 
-        now = time.monotonic()
-        with self._state_lock:
-            if action == "hide":
+        if action == "hide":
+            with self._state_lock:
                 self._restored_exempt.pop(win.hwnd, None)
                 self._hidden_hwnds[win.hwnd] = win.pid
-            if action != "log_only":
-                self._action_state[win.hwnd] = (win.pid, action, now, 1)
 
         return self._record_and_emit(
             win=win,
@@ -210,21 +223,31 @@ class PopupBlockerEngine:
         )
 
     def restore_window(self, hwnd: int) -> bool:
+        now = time.monotonic()
+        with self._state_lock:
+            pid = self._hidden_hwnds.get(hwnd, 0)
+            if pid == 0:
+                for rec in self._records:
+                    if rec.hwnd == hwnd and rec.action == "hide":
+                        pid = rec.pid
+                        break
+            prev_exempt = self._restored_exempt.get(hwnd)
+            # Pre-register exemption before SW_SHOW so EVENT_OBJECT_SHOW cannot race and re-hide it.
+            self._restored_exempt[hwnd] = (pid, now)
+            self._action_state.pop(hwnd, None)
+
         ok = self._backend.show_window(hwnd)
-        if ok:
-            now = time.monotonic()
-            with self._state_lock:
-                pid = self._hidden_hwnds.pop(hwnd, 0)
-                if pid == 0:
-                    for rec in self._records:
-                        if rec.hwnd == hwnd and rec.action == "hide":
-                            pid = rec.pid
-                            break
-                self._restored_exempt[hwnd] = (pid, now)
-                self._action_state.pop(hwnd, None)
+        with self._state_lock:
+            if ok:
+                self._hidden_hwnds.pop(hwnd, None)
                 for rec in self._records:
                     if rec.hwnd == hwnd and rec.action == "hide":
                         rec.restored = True
+            else:
+                if prev_exempt is not None:
+                    self._restored_exempt[hwnd] = prev_exempt
+                else:
+                    self._restored_exempt.pop(hwnd, None)
         return ok
 
     def clear_records(self) -> None:
@@ -292,6 +315,15 @@ class PopupBlockerEngine:
                 return None
         return None
 
+    def _backend_is_window_visible(self, hwnd: int) -> Optional[bool]:
+        checker = getattr(self._backend, "is_window_visible", None)
+        if callable(checker):
+            try:
+                return bool(checker(hwnd))
+            except Exception:
+                return None
+        return None
+
     def _prune_cooldowns(self, now: float) -> None:
         with self._state_lock:
             exempt_items = list(self._restored_exempt.items())
@@ -309,9 +341,13 @@ class PopupBlockerEngine:
                 dead_exempt.append(hwnd)
 
         dead_actions: list[int] = []
-        for hwnd, (_pid, _act, ts, _attempts) in action_items:
+        for hwnd, (_pid, act, ts, _attempts) in action_items:
             alive = self._backend_is_window(hwnd)
-            if alive is False or (now - ts) > self.EXEMPT_TTL_SEC:
+            if alive is False or (now - ts) > self.ACTION_STATE_TTL_SEC:
+                dead_actions.append(hwnd)
+                continue
+            if act == "close" and self._backend_is_window_visible(hwnd) is False:
+                # Reused singleton popup hid itself on WM_CLOSE; reset so next show is treated fresh.
                 dead_actions.append(hwnd)
 
         dead_hidden: list[int] = []
@@ -421,6 +457,10 @@ class PopupBlockerEngine:
                 self._log_cooldown[key] = now
             else:
                 state = self._action_state.get(win.hwnd)
+                if state is not None:
+                    s_pid, s_action, s_ts, s_attempts = state
+                    if (now - s_ts) > self.ACTION_STATE_TTL_SEC:
+                        state = None
                 if state is not None:
                     s_pid, s_action, s_ts, s_attempts = state
                     if s_pid == win.pid and s_action == action:

@@ -19,6 +19,7 @@ from win_api import (
     SingleInstanceGuard,
     check_runtime_dependencies,
     enable_dpi_awareness,
+    wake_existing_instance,
     winreg,
 )
 
@@ -112,12 +113,13 @@ def _run_cli(config_path: Path, dry_run: bool) -> int:
     finally:
         engine.stop()
         stats = engine.get_stats()
-        config.today_date = engine.get_today_date()
-        config.today_blocked = stats.get("today_blocked", 0)
-        config.total_blocked_all_time = max(
-            config.total_blocked_all_time, stats.get("total_blocked", 0)
-        )
-        store.save(config)
+        if not dry_run:
+            config.today_date = engine.get_today_date()
+            config.today_blocked = stats.get("today_blocked", 0)
+            config.total_blocked_all_time = max(
+                config.total_blocked_all_time, stats.get("total_blocked", 0)
+            )
+            store.save(config)
         print(f"已退出。本次/今日拦截 {stats['today_blocked']} 次。", flush=True)
     return 0
 
@@ -163,6 +165,8 @@ def main() -> int:
 
     guard = SingleInstanceGuard(args.config)
     if not args.allow_multiple and not guard.acquire():
+        if not args.cli and wake_existing_instance(args.config):
+            return 0
         _show_error(
             "弹窗广告拦截器 - 已在运行",
             "检测到使用相同配置文件的实例已在运行。如需强制多开请附加 --allow-multiple。",

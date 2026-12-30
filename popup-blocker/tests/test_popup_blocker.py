@@ -83,6 +83,9 @@ class FakeBackend:
     def is_window(self, hwnd: int) -> bool:
         return hwnd in self.windows
 
+    def is_window_visible(self, hwnd: int) -> bool:
+        return hwnd in self.visible
+
     def enum_visible_windows(self) -> list[WindowInfo]:
         return [w for h, w in self.windows.items() if h in self.visible]
 
@@ -280,12 +283,17 @@ class RulesTests(unittest.TestCase):
             )
             self.assertIsNone(ev.evaluate(w, own_pid=9999), f"false hit on {proc}/{title}")
 
-        # Genuine ASCII token/CamelCase/word-boundary ad hits MUST match
+        # Genuine ASCII token/CamelCase/word-boundary/concatenated suffix ad hits MUST match
         for proc, title in (
             ("MyMiniPop.exe", "Deal"),
             ("helper.exe", "Pop-up Offer"),
             ("foo_news.exe", "Update"),
             ("adpop.exe", ""),
+            ("baidupop.exe", ""),
+            ("kugounews.exe", ""),
+            ("wpsmini.exe", ""),
+            ("sogoutips.exe", ""),
+            ("pcnotify.exe", ""),
         ):
             w = make_win(
                 process_name=proc,
@@ -526,6 +534,130 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(engine.restore_window(32))
         self.assertEqual(engine.get_stats()["hidden_count"], 0)
 
+    def test_reused_singleton_hwnd_is_blocked_on_fourth_and_fifth_show(self) -> None:
+        win = make_win(hwnd=40, pid=4001, process_name="singletonad.exe", title="广告")
+        backend = FakeBackend([win])
+        cfg = AppConfig()
+        cfg.heuristic.enabled = False
+        cfg.rules = [BlockRule(name="s", process_name="singletonad.exe", action="close")]
+        engine = PopupBlockerEngine(
+            config=cfg, backend=backend, use_win_event_hook=False, own_pid=9999
+        )
+
+        # Simulate WM_CLOSE hiding the same HWND (IsWindow=True, IsWindowVisible=False)
+        for expected_count in range(1, 6):
+            backend.visible.add(40)
+            recs = engine.scan_once()
+            self.assertEqual(len(recs), 1, f"missed show #{expected_count}")
+            # Window is now hidden by FakeBackend.close_window; prune should reset state
+            engine._prune_cooldowns(time.monotonic())
+
+        self.assertEqual(len(backend.closed), 5)
+        self.assertEqual(engine.get_stats()["today_blocked"], 5)
+
+    def test_restore_window_pre_registers_exempt_before_show_event(self) -> None:
+        win = make_win(hwnd=50, pid=5001, process_name="hidead.exe", title="新闻")
+        engine_holder: list[PopupBlockerEngine] = []
+        race_rehide_result: list[object] = []
+
+        class RacingBackend(FakeBackend):
+            def show_window(self, hwnd: int) -> bool:
+                ok = super().show_window(hwnd)
+                # Simulate synchronous EVENT_OBJECT_SHOW firing before show_window returns
+                race_rehide_result.append(engine_holder[0].process_hwnd(hwnd))
+                return ok
+
+        backend = RacingBackend([win])
+        cfg = AppConfig()
+        cfg.heuristic.enabled = False
+        cfg.rules = [BlockRule(name="h", process_name="hidead.exe", action="hide")]
+        engine = PopupBlockerEngine(
+            config=cfg, backend=backend, use_win_event_hook=False, own_pid=9999
+        )
+        engine_holder.append(engine)
+
+        self.assertEqual(len(engine.scan_once()), 1)
+        self.assertEqual(backend.hidden, [50])
+        self.assertTrue(engine.restore_window(50))
+        self.assertEqual(race_rehide_result, [None])
+        self.assertEqual(backend.hidden, [50])
+        self.assertIn(50, backend.visible)
+
+    def test_act_on_window_respects_observe_mode_and_dedups_recent_action(self) -> None:
+        win = make_win(hwnd=60, pid=6001, process_name="myad.exe", title="广告")
+        backend = FakeBackend([win])
+        cfg = AppConfig()
+        cfg.heuristic.mode = "observe"
+        engine = PopupBlockerEngine(
+            config=cfg, backend=backend, use_win_event_hook=False, own_pid=9999
+        )
+        rec = engine.act_on_window(win, BlockRule(name="obs", process_name="myad.exe", action="close"))
+        self.assertIsNotNone(rec)
+        assert rec is not None
+        self.assertEqual(rec.action, "log_only")
+        self.assertEqual(backend.closed, [])
+        self.assertEqual(engine.get_stats()["today_blocked"], 0)
+
+        # Standard mode: act_on_window right after engine already closed same hwnd/pid skips duplicate
+        cfg2 = AppConfig()
+        cfg2.heuristic.enabled = False
+        cfg2.rules = [BlockRule(name="r", process_name="myad.exe", action="close")]
+        backend2 = FakeBackend([win])
+        engine2 = PopupBlockerEngine(
+            config=cfg2, backend=backend2, use_win_event_hook=False, own_pid=9999
+        )
+        self.assertEqual(len(engine2.scan_once()), 1)
+        self.assertIsNone(engine2.act_on_window(win, cfg2.rules[0]))
+        self.assertEqual(backend2.closed, [60])
+        self.assertEqual(engine2.get_stats()["today_blocked"], 1)
+
+    def test_dry_run_gui_and_cli_never_mutate_config_or_drop_dry_run(self) -> None:
+        import app as app_mod
+        import main as main_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            stale = AppConfig(
+                today_date="2020-01-01",
+                today_blocked=9,
+                total_blocked_all_time=9,
+            )
+            ConfigStore(cfg_path).save(stale)
+            before = cfg_path.read_text(encoding="utf-8")
+
+            gui = app_mod.PopupBlockerApp(
+                cfg_path,
+                Path(main_mod.__file__).resolve(),
+                minimized=True,
+                dry_run=True,
+                enable_tray=False,
+                use_win_event_hook=False,
+            )
+            try:
+                gui.root.update()
+                # Switching mode dropdown must NOT disable dry-run or write config.json
+                gui._mode_var.set(app_mod.MODE_LABELS["strict"])
+                gui._on_mode_change(None)  # type: ignore[arg-type]
+                self.assertTrue(gui._dry_run)
+                self.assertTrue(gui.engine.is_dry_run())
+                self.assertEqual(gui.config.heuristic.mode, "strict")
+                self.assertIn("Dry-Run", gui._status_pill.cget("text"))
+            finally:
+                gui.shutdown()
+            self.assertEqual(cfg_path.read_text(encoding="utf-8"), before)
+
+            # CLI dry-run must also leave config.json untouched on exit
+            with (
+                mock.patch.object(main_mod.time, "sleep", side_effect=KeyboardInterrupt),
+                mock.patch.object(main_mod, "PopupBlockerEngine") as mock_eng_cls,
+            ):
+                eng = mock_eng_cls.return_value
+                eng.get_stats.return_value = {"today_blocked": 3, "total_blocked": 12}
+                eng.get_today_date.return_value = "2026-12-30"
+                with self.assertRaises(KeyboardInterrupt):
+                    main_mod._run_cli(cfg_path, dry_run=True)
+            self.assertEqual(cfg_path.read_text(encoding="utf-8"), before)
+
 
 class PlatformUtilityTests(unittest.TestCase):
     def test_ws_child_filtered_in_win32_backend(self) -> None:
@@ -582,6 +714,28 @@ class PlatformUtilityTests(unittest.TestCase):
                 with tray.Image.open(p_active) as im:
                     self.assertEqual(im.format, "ICO")
                     self.assertEqual(im.size, (32, 32))
+
+    @unittest.skipUnless(IS_WINDOWS and HAS_PYWIN32, "Requires Windows desktop environment")
+    def test_tray_stop_and_recreate_in_same_process(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp)
+            t1 = tray.SystemTrayIcon(
+                cache_dir=cache_dir,
+                on_action=lambda _a: None,
+                class_name=win_api.get_tray_class_name(Path(tmp) / "cfg.json"),
+            )
+            self.assertTrue(t1.start())
+            t1.stop()
+
+            t2 = tray.SystemTrayIcon(
+                cache_dir=cache_dir,
+                on_action=lambda _a: None,
+                class_name=win_api.get_tray_class_name(Path(tmp) / "cfg.json"),
+            )
+            try:
+                self.assertTrue(t2.start())
+            finally:
+                t2.stop()
 
 
 @unittest.skipUnless(IS_WINDOWS and HAS_PYWIN32, "Requires Windows desktop environment")
