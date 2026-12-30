@@ -35,61 +35,174 @@ ID_PICK = 1003
 ID_EXIT = 1004
 
 
+def _material_shield_polygon(
+    cx: float,
+    top: float,
+    bottom: float,
+    half_width: float,
+    steps: int = 24,
+) -> list[tuple[float, float]]:
+    """Build a smooth Google Material Design shield silhouette polygon."""
+    height = bottom - top
+    shoulder_y = top + height * 0.14
+    mid_y = top + height * 0.50
+
+    def _cubic(p0, p1, p2, p3, n):
+        pts = []
+        for i in range(n + 1):
+            t = i / n
+            u = 1.0 - t
+            x = (u**3) * p0[0] + 3 * (u**2) * t * p1[0] + 3 * u * (t**2) * p2[0] + (t**3) * p3[0]
+            y = (u**3) * p0[1] + 3 * (u**2) * t * p1[1] + 3 * u * (t**2) * p2[1] + (t**3) * p3[1]
+            pts.append((x, y))
+        return pts
+
+    poly: list[tuple[float, float]] = []
+    # Top peak -> right shoulder (gentle arch)
+    poly.extend(
+        _cubic(
+            (cx, top),
+            (cx + half_width * 0.34, top + height * 0.045),
+            (cx + half_width * 0.72, top + height * 0.105),
+            (cx + half_width, shoulder_y),
+            steps,
+        )
+    )
+    # Right side straight/subtle curve down to mid_y
+    poly.append((cx + half_width, mid_y))
+    # Right lower curve -> rounded bottom apex
+    poly.extend(
+        _cubic(
+            (cx + half_width, mid_y),
+            (cx + half_width, bottom - height * 0.22),
+            (cx + half_width * 0.48, bottom - height * 0.065),
+            (cx + half_width * 0.06, bottom - height * 0.008),
+            steps,
+        )[1:]
+    )
+    # Tiny rounded bottom tip
+    poly.extend(
+        _cubic(
+            (cx + half_width * 0.06, bottom - height * 0.008),
+            (cx + half_width * 0.02, bottom),
+            (cx - half_width * 0.02, bottom),
+            (cx - half_width * 0.06, bottom - height * 0.008),
+            6,
+        )[1:]
+    )
+    # Bottom apex -> left lower curve
+    poly.extend(
+        _cubic(
+            (cx - half_width * 0.06, bottom - height * 0.008),
+            (cx - half_width * 0.48, bottom - height * 0.065),
+            (cx - half_width, bottom - height * 0.22),
+            (cx - half_width, mid_y),
+            steps,
+        )[1:]
+    )
+    # Left side up to shoulder
+    poly.append((cx - half_width, shoulder_y))
+    # Left shoulder -> top peak
+    poly.extend(
+        _cubic(
+            (cx - half_width, shoulder_y),
+            (cx - half_width * 0.72, top + height * 0.105),
+            (cx - half_width * 0.34, top + height * 0.045),
+            (cx, top),
+            steps,
+        )[1:-1]
+    )
+    return poly
+
+
 def _point_in_shield(x: float, y: float) -> bool:
-    """Normalized 32x32 shield silhouette test for pure-Python ICO fallback."""
-    if y < 3 or y > 29:
+    """Normalized 32x32 Google Material shield silhouette test for pure-Python fallback."""
+    if y < 2.0 or y > 30.0:
         return False
-    if y <= 7:
-        half_w = 5.0 + (y - 3) * 1.5
-    elif y <= 17:
-        half_w = 11.0 - (y - 7) * 0.1
+    if y <= 6.5:
+        half_w = 2.0 + (y - 2.0) * (10.5 / 4.5)
+    elif y <= 16.5:
+        half_w = 12.5
     else:
-        half_w = max(0.0, 10.0 * (29.0 - y) / 12.0)
+        t = (y - 16.5) / 13.5
+        half_w = max(0.0, 12.5 * (1.0 - t * t * 0.94))
+        if y > 29.0:
+            half_w = min(half_w, max(0.0, (30.0 - y) * 3.0))
+    return abs(x - 15.5) <= half_w
+
+
+def _point_in_inner_shield(x: float, y: float) -> bool:
+    """Inset white Material surface shield test for 32x32 pure-Python fallback."""
+    if y < 5.5 or y > 26.2:
+        return False
+    if y <= 8.8:
+        half_w = 1.6 + (y - 5.5) * (7.2 / 3.3)
+    elif y <= 16.2:
+        half_w = 8.8
+    else:
+        t = (y - 16.2) / 10.0
+        half_w = max(0.0, 8.8 * (1.0 - t * t * 0.94))
+        if y > 25.4:
+            half_w = min(half_w, max(0.0, (26.2 - y) * 2.4))
     return abs(x - 15.5) <= half_w
 
 
 def _generate_shield_icon_fallback(path: Path, active: bool) -> Path:
-    """Generate a valid 32x32 32-bit BGRA BMP-in-ICO file without external dependencies."""
+    """Generate a valid 32x32 32-bit BGRA Google Material shield BMP-in-ICO without external deps."""
     w, h = 32, 32
-    fill = (247, 106, 124, 255) if active else (128, 114, 107, 255)      # BGRA
-    outline = (191, 212, 45, 255) if active else (175, 163, 156, 255)   # BGRA
-    accent = (255, 255, 255, 255) if active else (235, 231, 229, 255)   # BGRA
+    # Colors in BGRA byte order
+    g_red = (53, 67, 234, 255)      # #EA4335
+    g_blue = (244, 133, 66, 255)    # #4285F4
+    g_yellow = (5, 188, 251, 255)   # #FBBC05
+    g_green = (83, 168, 52, 255)    # #34A853
+    g_blue_dk = (232, 115, 26, 255) # #1A73E8
+    grey_l = (104, 99, 95, 255)     # #5F6368
+    grey_r = (82, 78, 74, 255)      # #4A4E52
+    surf_l = (255, 255, 255, 255)   # #FFFFFF
+    surf_r = (244, 243, 241, 255)   # #F1F3F4
+    p_surf_l = (250, 249, 248, 255) # #F8F9FA
+    p_surf_r = (237, 234, 232, 255) # #E8EAED
 
     pixels: list[tuple[int, int, int, int]] = [(0, 0, 0, 0)] * (w * h)
     for y in range(h):
         for x in range(w):
             if not _point_in_shield(x, y):
                 continue
-            on_edge = (
-                not _point_in_shield(x - 1.5, y)
-                or not _point_in_shield(x + 1.5, y)
-                or not _point_in_shield(x, y - 1.5)
-                or not _point_in_shield(x, y + 1.5)
-            )
-            pixels[y * w + x] = outline if on_edge else fill
+            if _point_in_inner_shield(x, y):
+                if active:
+                    pixels[y * w + x] = surf_l if x < 16 else surf_r
+                else:
+                    pixels[y * w + x] = p_surf_l if x < 16 else p_surf_r
+            elif active:
+                if y < 16:
+                    pixels[y * w + x] = g_red if x < 16 else g_blue
+                else:
+                    pixels[y * w + x] = g_yellow if x < 16 else g_green
+            else:
+                pixels[y * w + x] = grey_l if x < 16 else grey_r
 
     if active:
-        # Crisp check mark segments
-        segs = [((11.0, 16.0), (14.5, 20.0)), ((14.5, 20.0), (21.5, 11.5))]
+        segs = [((11.2, 15.8), (14.4, 19.2)), ((14.4, 19.2), (20.4, 12.2))]
         for y in range(h):
             for x in range(w):
+                if not _point_in_inner_shield(x, y):
+                    continue
                 for (x1, y1), (x2, y2) in segs:
                     dx, dy = x2 - x1, y2 - y1
                     denom = dx * dx + dy * dy
                     t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / denom))
                     px, py = x1 + t * dx, y1 + t * dy
-                    if (x - px) ** 2 + (y - py) ** 2 <= 2.2:
-                        pixels[y * w + x] = accent
+                    if (x - px) ** 2 + (y - py) ** 2 <= 1.95:
+                        pixels[y * w + x] = g_blue_dk
     else:
         for y in range(11, 21):
-            for x in range(11, 14):
-                pixels[y * w + x] = accent
-            for x in range(18, 21):
-                pixels[y * w + x] = accent
+            for x in range(12, 14):
+                pixels[y * w + x] = grey_l
+            for x in range(18, 20):
+                pixels[y * w + x] = grey_l
 
     xor_buf = bytearray()
     and_buf = bytearray()
-    # ICO bitmap rows are stored bottom-up.
     for y in range(h - 1, -1, -1):
         mask_row = 0
         for x in range(w):
@@ -120,39 +233,96 @@ def _generate_shield_icon_fallback(path: Path, active: bool) -> Path:
     return path
 
 
+def _draw_round_polyline(
+    draw, points: list[tuple[float, float]], color: tuple[int, int, int, int], width: int
+) -> None:
+    radius = width / 2.0
+    for i in range(len(points) - 1):
+        draw.line([points[i], points[i + 1]], fill=color, width=width)
+    for px, py in points:
+        draw.ellipse([px - radius, py - radius, px + radius, py + radius], fill=color)
+
+
+def _render_material_shield_image(active: bool, size: int = 256):
+    """Render a crisp Google Material Design shield icon at the requested square size."""
+    canvas_size = 512
+    cx = canvas_size / 2.0
+    mid = canvas_size // 2
+    outer_poly = _material_shield_polygon(
+        cx=cx, top=22.0, bottom=490.0, half_width=206.0, steps=28
+    )
+    inner_poly = _material_shield_polygon(
+        cx=cx, top=86.0, bottom=426.0, half_width=146.0, steps=28
+    )
+
+    outer_mask = Image.new("L", (canvas_size, canvas_size), 0)
+    ImageDraw.Draw(outer_mask).polygon(outer_poly, fill=255)
+
+    outer_fill = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+    od = ImageDraw.Draw(outer_fill)
+    if active:
+        od.rectangle([0, 0, mid, mid], fill=(234, 67, 53, 255))       # Google Red #EA4335
+        od.rectangle([mid, 0, canvas_size, mid], fill=(66, 133, 244, 255))  # Google Blue #4285F4
+        od.rectangle([0, mid, mid, canvas_size], fill=(251, 188, 5, 255))   # Google Yellow #FBBC05
+        od.rectangle([mid, mid, canvas_size, canvas_size], fill=(52, 168, 83, 255))  # Google Green #34A853
+    else:
+        od.rectangle([0, 0, mid, canvas_size], fill=(95, 99, 104, 255))         # Material Grey #5F6368
+        od.rectangle([mid, 0, canvas_size, canvas_size], fill=(74, 78, 82, 255)) # Deeper Grey #4A4E52
+
+    img = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+    img.paste(outer_fill, (0, 0), outer_mask)
+
+    # Subtle Material elevation shadow under inner layered shield surface
+    shadow_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+    shadow_poly = [(px, py + 7.0) for px, py in inner_poly]
+    ImageDraw.Draw(shadow_layer).polygon(shadow_poly, fill=(0, 0, 0, 42))
+    img = Image.alpha_composite(img, shadow_layer)
+
+    # Two-tone Material paper surface inside shield
+    inner_mask = Image.new("L", (canvas_size, canvas_size), 0)
+    ImageDraw.Draw(inner_mask).polygon(inner_poly, fill=255)
+    inner_fill = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+    idraw = ImageDraw.Draw(inner_fill)
+    if active:
+        idraw.rectangle([0, 0, mid, canvas_size], fill=(255, 255, 255, 255))       # #FFFFFF
+        idraw.rectangle([mid, 0, canvas_size, canvas_size], fill=(241, 243, 244, 255))  # #F1F3F4
+    else:
+        idraw.rectangle([0, 0, mid, canvas_size], fill=(248, 249, 250, 255))       # #F8F9FA
+        idraw.rectangle([mid, 0, canvas_size, canvas_size], fill=(232, 234, 237, 255))  # #E8EAED
+    img.paste(inner_fill, (0, 0), inner_mask)
+
+    glyph = ImageDraw.Draw(img)
+    if active:
+        # Bold Google Blue Material checkmark with rounded caps & joint
+        _draw_round_polyline(
+            glyph,
+            [(182.0, 254.0), (234.0, 308.0), (336.0, 196.0)],
+            color=(26, 115, 232, 255),  # Google Blue 600 #1A73E8
+            width=42,
+        )
+    else:
+        # Clean rounded Material pause bars
+        bar_color = (95, 99, 104, 255)
+        glyph.rounded_rectangle([194, 184, 234, 326], radius=16, fill=bar_color)
+        glyph.rounded_rectangle([278, 184, 318, 326], radius=16, fill=bar_color)
+
+    if size != canvas_size:
+        return img.resize((size, size), Image.Resampling.LANCZOS)
+    return img
+
+
 def generate_shield_icon(path: Path, active: bool) -> Path:
-    """Create a crisp 32x32 shield icon file using Pillow, with pure-Python ICO fallback."""
+    """Create a multi-resolution Google Material Design shield ICO using Pillow (with fallback)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if not HAS_PILLOW or Image is None or ImageDraw is None:
         return _generate_shield_icon_fallback(path, active=active)
 
-    size = 64  # Render at 2x then downsample for smooth edges
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-
-    shield_fill = (124, 106, 247, 255) if active else (107, 114, 128, 255)
-    shield_outline = (45, 212, 191, 255) if active else (156, 163, 175, 255)
-    points = [
-        (32, 6),
-        (54, 14),
-        (52, 34),
-        (44, 48),
-        (32, 58),
-        (20, 48),
-        (12, 34),
-        (10, 14),
-    ]
-    draw.polygon(points, fill=shield_fill, outline=shield_outline)
-    draw.line(points + [points[0]], fill=shield_outline, width=4)
-
-    if active:
-        draw.line([(22, 32), (29, 40), (43, 23)], fill=(255, 255, 255, 255), width=5)
-    else:
-        draw.rectangle([23, 22, 29, 42], fill=(229, 231, 235, 255))
-        draw.rectangle([35, 22, 41, 42], fill=(229, 231, 235, 255))
-
-    small = img.resize((32, 32), Image.Resampling.LANCZOS)
-    small.save(path, format="ICO", sizes=[(32, 32), (16, 16)])
+    base = _render_material_shield_image(active=active, size=256)
+    base.save(
+        path,
+        format="ICO",
+        sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)],
+    )
     return path
 
 
@@ -227,13 +397,21 @@ class SystemTrayIcon:
 
     def _load_icons(self) -> None:
         self._owned_hicons.clear()
-        flags = win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE
+        try:
+            cx = int(win32api.GetSystemMetrics(win32con.SM_CXSMICON))
+            cy = int(win32api.GetSystemMetrics(win32con.SM_CYSMICON))
+            if cx <= 0 or cy <= 0:
+                raise ValueError("invalid small icon metric")
+            flags = win32con.LR_LOADFROMFILE
+        except Exception:
+            cx, cy = 0, 0
+            flags = win32con.LR_LOADFROMFILE | win32con.LR_DEFAULTSIZE
         try:
             h_active = win32gui.LoadImage(
-                0, str(self._active_icon_path), win32con.IMAGE_ICON, 0, 0, flags
+                0, str(self._active_icon_path), win32con.IMAGE_ICON, cx, cy, flags
             )
             h_paused = win32gui.LoadImage(
-                0, str(self._paused_icon_path), win32con.IMAGE_ICON, 0, 0, flags
+                0, str(self._paused_icon_path), win32con.IMAGE_ICON, cx, cy, flags
             )
             self._hicon_active = h_active
             self._hicon_paused = h_paused

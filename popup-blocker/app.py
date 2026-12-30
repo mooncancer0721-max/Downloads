@@ -21,7 +21,7 @@ from rules import (
     build_default_builtin_rules,
     validate_rule,
 )
-from tray import SystemTrayIcon
+from tray import SystemTrayIcon, generate_shield_icon
 from win_api import (
     Win32Backend,
     WindowInfo,
@@ -382,10 +382,18 @@ class PopupBlockerApp:
             dry_run=self._dry_run,
         )
 
+        cache_dir = self.config_path.parent / ".cache"
+        self._active_icon_path = cache_dir / "tray_active.ico"
+        self._paused_icon_path = cache_dir / "tray_paused.ico"
+        try:
+            generate_shield_icon(self._active_icon_path, active=True)
+            generate_shield_icon(self._paused_icon_path, active=False)
+        except Exception:
+            pass
+
         self.tray: Optional[SystemTrayIcon] = None
         self._tray_active = False
         if enable_tray:
-            cache_dir = self.config_path.parent / ".cache"
             self.tray = SystemTrayIcon(
                 cache_dir=cache_dir,
                 on_action=self._enqueue_tray_action,
@@ -398,6 +406,7 @@ class PopupBlockerApp:
         self.root.minsize(860, 580)
         self.root.configure(bg=BG_ROOT)
         self.root.protocol("WM_DELETE_WINDOW", self._on_window_close)
+        self._apply_window_icon()
 
         self._configure_styles()
         self._build_ui()
@@ -913,6 +922,16 @@ class PopupBlockerApp:
         self._refresh_whitelist_box()
         self._refresh_stats()
 
+    def _apply_window_icon(self) -> None:
+        ico_path = (
+            self._active_icon_path if self.config.enabled else self._paused_icon_path
+        )
+        if ico_path.exists():
+            try:
+                self.root.iconbitmap(str(ico_path))
+            except Exception:
+                pass
+
     def _refresh_header(self) -> None:
         if self.config.enabled:
             if self._dry_run:
@@ -928,6 +947,7 @@ class PopupBlockerApp:
         else:
             self._status_pill.configure(text="● 已暂停", bg="#3a1c24", fg=DANGER)
             self._toggle_btn.configure(text="恢复拦截")
+        self._apply_window_icon()
         if self.tray is not None and self._tray_active:
             self.tray.set_enabled(self.config.enabled)
 

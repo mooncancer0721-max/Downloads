@@ -717,6 +717,30 @@ class PlatformUtilityTests(unittest.TestCase):
                     self.assertEqual(im.format, "ICO")
                     self.assertEqual(im.size, (32, 32))
 
+    def test_material_design_icon_generation_and_colors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p_active = Path(tmp) / "active.ico"
+            p_paused = Path(tmp) / "paused.ico"
+            tray.generate_shield_icon(p_active, active=True)
+            tray.generate_shield_icon(p_paused, active=False)
+            self.assertGreater(p_active.stat().st_size, 0)
+            self.assertGreater(p_paused.stat().st_size, 0)
+            self.assertNotEqual(p_active.read_bytes(), p_paused.read_bytes())
+            if tray.HAS_PILLOW and tray.Image is not None:
+                img_a = tray._render_material_shield_image(active=True, size=256)
+                img_p = tray._render_material_shield_image(active=False, size=256)
+                # Sample the 4 Google Material quadrant border pixels + Material Grey paused border
+                self.assertEqual(img_a.getpixel((42, 60))[:3], (234, 67, 53))    # Red
+                self.assertEqual(img_a.getpixel((214, 60))[:3], (66, 133, 244))  # Blue
+                self.assertEqual(img_a.getpixel((42, 145))[:3], (251, 188, 5))   # Yellow
+                self.assertEqual(img_a.getpixel((214, 145))[:3], (52, 168, 83))  # Green
+                self.assertEqual(img_p.getpixel((42, 60))[:3], (95, 99, 104))    # Material Grey
+                with tray.Image.open(p_active) as ico:
+                    self.assertEqual(ico.format, "ICO")
+                    ico_sizes = set(ico.info.get("sizes", ()))
+                    self.assertIn((32, 32), ico_sizes)
+                    self.assertIn((256, 256), ico_sizes)
+
     @unittest.skipUnless(IS_WINDOWS and HAS_PYWIN32, "Requires Windows desktop environment")
     def test_tray_stop_and_recreate_in_same_process(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
