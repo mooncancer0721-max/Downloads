@@ -729,12 +729,27 @@ class PlatformUtilityTests(unittest.TestCase):
             if tray.HAS_PILLOW and tray.Image is not None:
                 img_a = tray._render_material_shield_image(active=True, size=256)
                 img_p = tray._render_material_shield_image(active=False, size=256)
-                # Sample the 4 Google Material quadrant border pixels + Material Grey paused border
-                self.assertEqual(img_a.getpixel((42, 60))[:3], (234, 67, 53))    # Red
-                self.assertEqual(img_a.getpixel((214, 60))[:3], (66, 133, 244))  # Blue
-                self.assertEqual(img_a.getpixel((42, 145))[:3], (251, 188, 5))   # Yellow
-                self.assertEqual(img_a.getpixel((214, 145))[:3], (52, 168, 83))  # Green
-                self.assertEqual(img_p.getpixel((42, 60))[:3], (95, 99, 104))    # Material Grey
+                pixels_a = set(
+                    p[:3]
+                    for p in img_a.getdata()
+                    if p[3] == 255
+                )
+                # Verify all 4 authentic Google Material brand colors are present
+                self.assertIn((234, 67, 53), pixels_a)   # Google Red    #EA4335
+                self.assertIn((251, 188, 5), pixels_a)   # Google Yellow #FBBC05
+                self.assertIn((52, 168, 83), pixels_a)   # Google Green  #34A853
+                self.assertIn((66, 133, 244), pixels_a)  # Google Blue   #4285F4
+                # Verify open-center negative space is transparent & checkmark is Google Blue
+                self.assertEqual(img_a.getpixel((128, 100))[3], 0)
+                self.assertEqual(img_a.getpixel((120, 165))[:3], (66, 133, 244))
+                # Verify paused icon uses two-tone Material Neutral Greys
+                pixels_p = set(
+                    p[:3]
+                    for p in img_p.getdata()
+                    if p[3] == 255
+                )
+                self.assertIn((154, 160, 166), pixels_p)  # #9AA0A6
+                self.assertIn((108, 113, 118), pixels_p)  # #6C7176
                 with tray.Image.open(p_active) as ico:
                     self.assertEqual(ico.format, "ICO")
                     ico_sizes = set(ico.info.get("sizes", ()))

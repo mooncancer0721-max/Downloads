@@ -21,10 +21,11 @@ except ImportError:
     HAS_PYWIN32 = False
 
 try:
-    from PIL import Image, ImageDraw  # type: ignore[import-not-found]
+    from PIL import Image, ImageChops, ImageDraw  # type: ignore[import-not-found]
     HAS_PILLOW = True
 except ImportError:
     Image = None  # type: ignore[assignment]
+    ImageChops = None  # type: ignore[assignment]
     ImageDraw = None  # type: ignore[assignment]
     HAS_PILLOW = False
 
@@ -35,171 +36,134 @@ ID_PICK = 1003
 ID_EXIT = 1004
 
 
-def _material_shield_polygon(
-    cx: float,
-    top: float,
-    bottom: float,
-    half_width: float,
-    steps: int = 24,
+def _cubic_bezier(
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    p3: tuple[float, float],
+    steps: int = 32,
 ) -> list[tuple[float, float]]:
-    """Build a smooth Google Material Design shield silhouette polygon."""
-    height = bottom - top
-    shoulder_y = top + height * 0.14
-    mid_y = top + height * 0.50
-
-    def _cubic(p0, p1, p2, p3, n):
-        pts = []
-        for i in range(n + 1):
-            t = i / n
-            u = 1.0 - t
-            x = (u**3) * p0[0] + 3 * (u**2) * t * p1[0] + 3 * u * (t**2) * p2[0] + (t**3) * p3[0]
-            y = (u**3) * p0[1] + 3 * (u**2) * t * p1[1] + 3 * u * (t**2) * p2[1] + (t**3) * p3[1]
-            pts.append((x, y))
-        return pts
-
-    poly: list[tuple[float, float]] = []
-    # Top peak -> right shoulder (gentle arch)
-    poly.extend(
-        _cubic(
-            (cx, top),
-            (cx + half_width * 0.34, top + height * 0.045),
-            (cx + half_width * 0.72, top + height * 0.105),
-            (cx + half_width, shoulder_y),
-            steps,
-        )
-    )
-    # Right side straight/subtle curve down to mid_y
-    poly.append((cx + half_width, mid_y))
-    # Right lower curve -> rounded bottom apex
-    poly.extend(
-        _cubic(
-            (cx + half_width, mid_y),
-            (cx + half_width, bottom - height * 0.22),
-            (cx + half_width * 0.48, bottom - height * 0.065),
-            (cx + half_width * 0.06, bottom - height * 0.008),
-            steps,
-        )[1:]
-    )
-    # Tiny rounded bottom tip
-    poly.extend(
-        _cubic(
-            (cx + half_width * 0.06, bottom - height * 0.008),
-            (cx + half_width * 0.02, bottom),
-            (cx - half_width * 0.02, bottom),
-            (cx - half_width * 0.06, bottom - height * 0.008),
-            6,
-        )[1:]
-    )
-    # Bottom apex -> left lower curve
-    poly.extend(
-        _cubic(
-            (cx - half_width * 0.06, bottom - height * 0.008),
-            (cx - half_width * 0.48, bottom - height * 0.065),
-            (cx - half_width, bottom - height * 0.22),
-            (cx - half_width, mid_y),
-            steps,
-        )[1:]
-    )
-    # Left side up to shoulder
-    poly.append((cx - half_width, shoulder_y))
-    # Left shoulder -> top peak
-    poly.extend(
-        _cubic(
-            (cx - half_width, shoulder_y),
-            (cx - half_width * 0.72, top + height * 0.105),
-            (cx - half_width * 0.34, top + height * 0.045),
-            (cx, top),
-            steps,
-        )[1:-1]
-    )
-    return poly
+    pts: list[tuple[float, float]] = []
+    for i in range(steps + 1):
+        t = i / steps
+        u = 1.0 - t
+        x = (u**3) * p0[0] + 3 * (u**2) * t * p1[0] + 3 * u * (t**2) * p2[0] + (t**3) * p3[0]
+        y = (u**3) * p0[1] + 3 * (u**2) * t * p1[1] + 3 * u * (t**2) * p2[1] + (t**3) * p3[1]
+        pts.append((x, y))
+    return pts
 
 
-def _point_in_shield(x: float, y: float) -> bool:
-    """Normalized 32x32 Google Material shield silhouette test for pure-Python fallback."""
-    if y < 2.0 or y > 30.0:
-        return False
-    if y <= 6.5:
-        half_w = 2.0 + (y - 2.0) * (10.5 / 4.5)
-    elif y <= 16.5:
-        half_w = 12.5
-    else:
-        t = (y - 16.5) / 13.5
-        half_w = max(0.0, 12.5 * (1.0 - t * t * 0.94))
-        if y > 29.0:
-            half_w = min(half_w, max(0.0, (30.0 - y) * 3.0))
-    return abs(x - 15.5) <= half_w
+def _scale_pts(pts: list[tuple[float, float]], scale: float) -> list[tuple[float, float]]:
+    return [(x * scale, y * scale) for x, y in pts]
 
 
-def _point_in_inner_shield(x: float, y: float) -> bool:
-    """Inset white Material surface shield test for 32x32 pure-Python fallback."""
-    if y < 5.5 or y > 26.2:
-        return False
-    if y <= 8.8:
-        half_w = 1.6 + (y - 5.5) * (7.2 / 3.3)
-    elif y <= 16.2:
-        half_w = 8.8
-    else:
-        t = (y - 16.2) / 10.0
-        half_w = max(0.0, 8.8 * (1.0 - t * t * 0.94))
-        if y > 25.4:
-            half_w = min(half_w, max(0.0, (26.2 - y) * 2.4))
-    return abs(x - 15.5) <= half_w
+def _dist_to_segment(
+    x: float, y: float, p1: tuple[float, float], p2: tuple[float, float]
+) -> float:
+    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+    denom = dx * dx + dy * dy
+    if denom <= 0:
+        return ((x - p1[0]) ** 2 + (y - p1[1]) ** 2) ** 0.5
+    t = max(0.0, min(1.0, ((x - p1[0]) * dx + (y - p1[1]) * dy) / denom))
+    px, py = p1[0] + t * dx, p1[1] + t * dy
+    return ((x - px) ** 2 + (y - py) ** 2) ** 0.5
+
+
+def _dist_to_polyline(x: float, y: float, pts: list[tuple[float, float]]) -> float:
+    return min(_dist_to_segment(x, y, pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+
+def _shield_centerline_dp() -> list[tuple[float, float]]:
+    """Silky-smooth closed 192x192 dp Material shield centerline with horizontal peak/apex tangents."""
+    pts: list[tuple[float, float]] = []
+    # Top peak (horizontal tangent) -> upper-right shoulder
+    pts.extend(_cubic_bezier((96.0, 22.0), (118.0, 22.0), (140.0, 32.0), (158.0, 42.0), 32))
+    # Upper-right rounded corner -> straight right side
+    pts.extend(_cubic_bezier((158.0, 42.0), (160.0, 50.0), (160.0, 58.0), (160.0, 82.0), 16)[1:])
+    # Right side -> lower-right curve -> bottom apex (horizontal tangent)
+    pts.extend(_cubic_bezier((160.0, 82.0), (160.0, 126.0), (132.0, 162.0), (96.0, 172.0), 40)[1:])
+    # Bottom apex -> lower-left curve -> left side
+    pts.extend(_cubic_bezier((96.0, 172.0), (60.0, 162.0), (32.0, 126.0), (32.0, 82.0), 40)[1:])
+    # Left side -> upper-left rounded corner
+    pts.extend(_cubic_bezier((32.0, 82.0), (32.0, 58.0), (32.0, 50.0), (34.0, 42.0), 16)[1:])
+    # Upper-left shoulder -> top peak (horizontal tangent)
+    pts.extend(_cubic_bezier((34.0, 42.0), (52.0, 32.0), (74.0, 22.0), (96.0, 22.0), 32)[1:-1])
+    return pts
+
+
+def _shield_open_centerline_dp() -> list[tuple[float, float]]:
+    """Open Material shield centerline with clean upper-right gap for Google Tasks-style checkmark."""
+    # Start just right of the top peak (before the checkmark crosses), go counter-clockwise
+    # through top-left -> left -> bottom -> right, stopping cleanly below the checkmark shaft.
+    pts: list[tuple[float, float]] = []
+    # Top-right start -> top peak (horizontal tangent) with generous breathing gap for checkmark
+    pts.extend(_cubic_bezier((116.0, 24.0), (108.0, 22.5), (102.0, 22.0), (96.0, 22.0), 16))
+    # Top peak -> upper-left shoulder
+    pts.extend(_cubic_bezier((96.0, 22.0), (74.0, 22.0), (52.0, 32.0), (34.0, 42.0), 32)[1:])
+    # Upper-left corner -> left side
+    pts.extend(_cubic_bezier((34.0, 42.0), (32.0, 50.0), (32.0, 58.0), (32.0, 82.0), 16)[1:])
+    # Left side -> lower-left curve -> bottom apex (horizontal tangent)
+    pts.extend(_cubic_bezier((32.0, 82.0), (32.0, 126.0), (60.0, 162.0), (96.0, 172.0), 40)[1:])
+    # Bottom apex -> lower-right curve -> right side (stops cleanly below checkmark)
+    pts.extend(_cubic_bezier((96.0, 172.0), (132.0, 162.0), (160.0, 126.0), (160.0, 82.0), 40)[1:])
+    pts.append((160.0, 78.0))
+    return pts
+
+
+def _shield_ribbon_segments_dp() -> dict[str, list[tuple[float, float]]]:
+    """Compatibility helper exposing continuous open/closed centerlines."""
+    return {
+        "open": _shield_open_centerline_dp(),
+        "closed": _shield_centerline_dp(),
+    }
+
+
+def _color_for_dp_point(x: float, y: float, active: bool) -> tuple[int, int, int, int]:
+    """Crisp mitered Google 4-color sector mapping matching Chrome / Google G / Workspace."""
+    if not active:
+        # Clean two-tone Material neutral grey with crisp diagonal separation
+        return (154, 160, 166, 255) if (y - 94.0) < -(x - 96.0) * 0.55 else (108, 113, 118, 255)
+    # Google Red (top arch), Yellow (left flank), Green (bottom curve), Blue (right flank)
+    # Miter lines radiating smoothly from optical center (96, 94) for balanced 4-color weight.
+    dx = x - 96.0
+    dy = y - 94.0
+    if dy < -0.58 * abs(dx) and y < 74.0:
+        return (234, 67, 53, 255)    # Google Red    #EA4335
+    if dx < 0.0 and dy <= 0.72 * (-dx) + 2.0:
+        return (251, 188, 5, 255)    # Google Yellow #FBBC05
+    if dx >= 0.0 and dy <= 0.72 * dx + 2.0:
+        return (66, 133, 244, 255)   # Google Blue   #4285F4
+    return (52, 168, 83, 255)        # Google Green  #34A853
 
 
 def _generate_shield_icon_fallback(path: Path, active: bool) -> Path:
-    """Generate a valid 32x32 32-bit BGRA Google Material shield BMP-in-ICO without external deps."""
+    """Generate a valid 32x32 32-bit BGRA open-center Google Material ribbon BMP-in-ICO."""
     w, h = 32, 32
-    # Colors in BGRA byte order
-    g_red = (53, 67, 234, 255)      # #EA4335
-    g_blue = (244, 133, 66, 255)    # #4285F4
-    g_yellow = (5, 188, 251, 255)   # #FBBC05
-    g_green = (83, 168, 52, 255)    # #34A853
-    g_blue_dk = (232, 115, 26, 255) # #1A73E8
-    grey_l = (104, 99, 95, 255)     # #5F6368
-    grey_r = (82, 78, 74, 255)      # #4A4E52
-    surf_l = (255, 255, 255, 255)   # #FFFFFF
-    surf_r = (244, 243, 241, 255)   # #F1F3F4
-    p_surf_l = (250, 249, 248, 255) # #F8F9FA
-    p_surf_r = (237, 234, 232, 255) # #E8EAED
+    dp_to_px = 32.0 / 192.0
+    centerline = _scale_pts(
+        _shield_open_centerline_dp() if active else _shield_centerline_dp(), dp_to_px
+    )
+    half_stroke = 11.5 * dp_to_px
+    check_pts = _scale_pts([(64.0, 98.0), (90.0, 124.0), (160.0, 44.0)], dp_to_px)
+    check_half = 11.0 * dp_to_px
 
     pixels: list[tuple[int, int, int, int]] = [(0, 0, 0, 0)] * (w * h)
     for y in range(h):
         for x in range(w):
-            if not _point_in_shield(x, y):
-                continue
-            if _point_in_inner_shield(x, y):
-                if active:
-                    pixels[y * w + x] = surf_l if x < 16 else surf_r
-                else:
-                    pixels[y * w + x] = p_surf_l if x < 16 else p_surf_r
-            elif active:
-                if y < 16:
-                    pixels[y * w + x] = g_red if x < 16 else g_blue
-                else:
-                    pixels[y * w + x] = g_yellow if x < 16 else g_green
+            px, py = x + 0.5, y + 0.5
+            dx_dp, dy_dp = px / dp_to_px, py / dp_to_px
+            if _dist_to_polyline(px, py, centerline) <= half_stroke:
+                r, g, b, a = _color_for_dp_point(dx_dp, dy_dp, active=active)
+                pixels[y * w + x] = (b, g, r, a)
+            if active:
+                if _dist_to_polyline(px, py, check_pts) <= check_half:
+                    # Google Blue #4285F4 in BGRA
+                    pixels[y * w + x] = (244, 133, 66, 255)
             else:
-                pixels[y * w + x] = grey_l if x < 16 else grey_r
-
-    if active:
-        segs = [((11.2, 15.8), (14.4, 19.2)), ((14.4, 19.2), (20.4, 12.2))]
-        for y in range(h):
-            for x in range(w):
-                if not _point_in_inner_shield(x, y):
-                    continue
-                for (x1, y1), (x2, y2) in segs:
-                    dx, dy = x2 - x1, y2 - y1
-                    denom = dx * dx + dy * dy
-                    t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / denom))
-                    px, py = x1 + t * dx, y1 + t * dy
-                    if (x - px) ** 2 + (y - py) ** 2 <= 1.95:
-                        pixels[y * w + x] = g_blue_dk
-    else:
-        for y in range(11, 21):
-            for x in range(12, 14):
-                pixels[y * w + x] = grey_l
-            for x in range(18, 20):
-                pixels[y * w + x] = grey_l
+                in_p1 = _dist_to_segment(px, py, (12.8, 12.6), (12.8, 19.6)) <= 1.85
+                in_p2 = _dist_to_segment(px, py, (19.2, 12.6), (19.2, 19.6)) <= 1.85
+                if in_p1 or in_p2:
+                    pixels[y * w + x] = (118, 113, 108, 255)  # #6C7176 in BGRA
 
     xor_buf = bytearray()
     and_buf = bytearray()
@@ -233,78 +197,114 @@ def _generate_shield_icon_fallback(path: Path, active: bool) -> Path:
     return path
 
 
-def _draw_round_polyline(
-    draw, points: list[tuple[float, float]], color: tuple[int, int, int, int], width: int
-) -> None:
+def _draw_round_stroke_mask(
+    canvas_size: int,
+    points: list[tuple[float, float]],
+    width: int,
+    closed: bool = False,
+):
+    mask = Image.new("L", (canvas_size, canvas_size), 0)
+    draw = ImageDraw.Draw(mask)
     radius = width / 2.0
-    for i in range(len(points) - 1):
-        draw.line([points[i], points[i + 1]], fill=color, width=width)
+    count = len(points)
+    for i in range(count - 1):
+        draw.line([points[i], points[i + 1]], fill=255, width=width)
+    if closed and count > 2:
+        draw.line([points[-1], points[0]], fill=255, width=width)
     for px, py in points:
-        draw.ellipse([px - radius, py - radius, px + radius, py + radius], fill=color)
+        draw.ellipse([px - radius, py - radius, px + radius, py + radius], fill=255)
+    return mask
+
+
+def _paint_masked(base, mask, color: tuple[int, int, int, int]):
+    layer = Image.new("RGBA", base.size, color)
+    empty = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    masked = Image.composite(layer, empty, mask)
+    return Image.alpha_composite(base, masked)
 
 
 def _render_material_shield_image(active: bool, size: int = 256):
-    """Render a crisp Google Material Design shield icon at the requested square size."""
-    canvas_size = 512
-    cx = canvas_size / 2.0
-    mid = canvas_size // 2
-    outer_poly = _material_shield_polygon(
-        cx=cx, top=22.0, bottom=490.0, half_width=206.0, steps=28
+    """Render a clean Google Material Design 4-color open-center shield (Chrome/Tasks inspired)."""
+    grid = 192.0
+    scale = 4.0  # 768x768 supersampled canvas from canonical 192x192 dp keyline grid
+    canvas_size = int(grid * scale)
+    stroke_px = int(round(23.0 * scale))
+    check_stroke_px = int(round(22.0 * scale))
+
+    ring_pts = _scale_pts(
+        _shield_open_centerline_dp() if active else _shield_centerline_dp(), scale
     )
-    inner_poly = _material_shield_polygon(
-        cx=cx, top=86.0, bottom=426.0, half_width=146.0, steps=28
+    ring_mask = _draw_round_stroke_mask(
+        canvas_size, ring_pts, stroke_px, closed=(not active)
     )
 
-    outer_mask = Image.new("L", (canvas_size, canvas_size), 0)
-    ImageDraw.Draw(outer_mask).polygon(outer_poly, fill=255)
+    color_field = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(color_field)
+    cx, cy = 96.0 * scale, 94.0 * scale
 
-    outer_fill = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    od = ImageDraw.Draw(outer_fill)
     if active:
-        od.rectangle([0, 0, mid, mid], fill=(234, 67, 53, 255))       # Google Red #EA4335
-        od.rectangle([mid, 0, canvas_size, mid], fill=(66, 133, 244, 255))  # Google Blue #4285F4
-        od.rectangle([0, mid, mid, canvas_size], fill=(251, 188, 5, 255))   # Google Yellow #FBBC05
-        od.rectangle([mid, mid, canvas_size, canvas_size], fill=(52, 168, 83, 255))  # Google Green #34A853
+        # Clean Google 4-color mitered sectors meeting smoothly with zero polka-dot overlaps
+        # Base fill: Green (bottom)
+        cd.rectangle([0, 0, canvas_size, canvas_size], fill=(52, 168, 83, 255))  # #34A853
+        # Left flank: Yellow #FBBC05
+        cd.polygon(
+            [(0, 0), (cx, cy), (0, cy + 0.72 * cx)],
+            fill=(251, 188, 5, 255),
+        )
+        # Right flank: Blue #4285F4
+        cd.polygon(
+            [(canvas_size, 0), (cx, cy), (canvas_size, cy + 0.72 * (canvas_size - cx))],
+            fill=(66, 133, 244, 255),
+        )
+        # Top arch: Red #EA4335 (clean diagonal miter seams radiating to shoulders)
+        cd.polygon(
+            [
+                (0, 0),
+                (canvas_size, 0),
+                (canvas_size, 42.0 * scale),
+                (cx + 62.0 * scale, 58.0 * scale),
+                (cx, cy),
+                (cx - 62.0 * scale, 58.0 * scale),
+                (0, 42.0 * scale),
+            ],
+            fill=(234, 67, 53, 255),
+        )
+        # Pure Google G / Chrome mitered seams — zero stray shadows or artifacts
+        pass
     else:
-        od.rectangle([0, 0, mid, canvas_size], fill=(95, 99, 104, 255))         # Material Grey #5F6368
-        od.rectangle([mid, 0, canvas_size, canvas_size], fill=(74, 78, 82, 255)) # Deeper Grey #4A4E52
+        # Clean two-tone Material Neutral Grey with crisp diagonal seam (readable on dark & light!)
+        cd.rectangle([0, 0, canvas_size, canvas_size], fill=(108, 113, 118, 255))  # #6C7176
+        cd.polygon(
+            [(0, 0), (canvas_size, 0), (0, canvas_size * 0.78)],
+            fill=(154, 160, 166, 255),  # #9AA0A6
+        )
 
     img = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    img.paste(outer_fill, (0, 0), outer_mask)
+    img.paste(color_field, (0, 0), ring_mask)
 
-    # Subtle Material elevation shadow under inner layered shield surface
-    shadow_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    shadow_poly = [(px, py + 7.0) for px, py in inner_poly]
-    ImageDraw.Draw(shadow_layer).polygon(shadow_poly, fill=(0, 0, 0, 42))
-    img = Image.alpha_composite(img, shadow_layer)
-
-    # Two-tone Material paper surface inside shield
-    inner_mask = Image.new("L", (canvas_size, canvas_size), 0)
-    ImageDraw.Draw(inner_mask).polygon(inner_poly, fill=255)
-    inner_fill = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    idraw = ImageDraw.Draw(inner_fill)
     if active:
-        idraw.rectangle([0, 0, mid, canvas_size], fill=(255, 255, 255, 255))       # #FFFFFF
-        idraw.rectangle([mid, 0, canvas_size, canvas_size], fill=(241, 243, 244, 255))  # #F1F3F4
-    else:
-        idraw.rectangle([0, 0, mid, canvas_size], fill=(248, 249, 250, 255))       # #F8F9FA
-        idraw.rectangle([mid, 0, canvas_size, canvas_size], fill=(232, 234, 237, 255))  # #E8EAED
-    img.paste(inner_fill, (0, 0), inner_mask)
-
-    glyph = ImageDraw.Draw(img)
-    if active:
-        # Bold Google Blue Material checkmark with rounded caps & joint
-        _draw_round_polyline(
-            glyph,
-            [(182.0, 254.0), (234.0, 308.0), (336.0, 196.0)],
-            color=(26, 115, 232, 255),  # Google Blue 600 #1A73E8
-            width=42,
+        # Pure Google Tasks-style bold rounded Blue checkmark in clean negative space
+        check_mask = _draw_round_stroke_mask(
+            canvas_size,
+            _scale_pts([(64.0, 98.0), (90.0, 124.0), (160.0, 44.0)], scale),
+            check_stroke_px,
         )
+        img = _paint_masked(img, check_mask, (66, 133, 244, 255))  # Google Blue #4285F4
     else:
-        # Clean rounded Material pause bars
-        bar_color = (95, 99, 104, 255)
-        glyph.rounded_rectangle([194, 184, 234, 326], radius=16, fill=bar_color)
-        glyph.rounded_rectangle([278, 184, 318, 326], radius=16, fill=bar_color)
+        # Centered rounded Material pause pills in the open center
+        pill_mask = Image.new("L", (canvas_size, canvas_size), 0)
+        pdraw = ImageDraw.Draw(pill_mask)
+        pdraw.rounded_rectangle(
+            [int(67 * scale), int(68 * scale), int(87 * scale), int(124 * scale)],
+            radius=int(10 * scale),
+            fill=255,
+        )
+        pdraw.rounded_rectangle(
+            [int(105 * scale), int(68 * scale), int(125 * scale), int(124 * scale)],
+            radius=int(10 * scale),
+            fill=255,
+        )
+        img = _paint_masked(img, pill_mask, (128, 134, 139, 255))  # #80868B
 
     if size != canvas_size:
         return img.resize((size, size), Image.Resampling.LANCZOS)
