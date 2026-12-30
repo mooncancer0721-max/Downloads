@@ -26,7 +26,7 @@
     ├── win_api.py                   # Win32 API 封装、WinEventHook、DPI 感知与注册表自启
     ├── picker.py                    # 全屏防误触准星抓窗工具与高 DPI 浮层 HUD
     ├── tray.py                      # 原生 Windows 系统托盘图标、菜单与 TaskbarCreated 恢复
-    ├── start_silent.vbs             # 无黑框静默启动脚本（推荐）
+    ├── start_silent.vbs             # 无黑框静默托盘启动脚本（默认 --minimized，推荐）
     ├── start_blocker.bat            # 命令行启动脚本（便于查看错误输出）
     └── tests/
         └── test_popup_blocker.py    # 单元测试 + Windows 真机弹窗 E2E 测试（22 项）
@@ -111,7 +111,7 @@ python main.py --check-env
 ```
 
 ### 启动方式
-- **静默启动（推荐，无黑框）**：双击 `popup-blocker/start_silent.vbs`
+- **静默启动（推荐，无黑框且默认最小化到托盘）**：双击 `popup-blocker/start_silent.vbs`（无参数时自动附加 `--minimized`）
 - **命令行启动**：双击 `popup-blocker/start_blocker.bat`，或执行：
   ```powershell
   python main.py

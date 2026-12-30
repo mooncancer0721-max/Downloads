@@ -36,7 +36,7 @@ python main.py --check-env
 
 ## 快速开始
 
-- **静默启动（推荐，无黑框）**：双击 [start_silent.vbs](start_silent.vbs)
+- **静默启动（推荐，无黑框且默认最小化到托盘）**：双击 [start_silent.vbs](start_silent.vbs)（无参数时自动附加 `--minimized`）
 - **命令行启动**：双击 [start_blocker.bat](start_blocker.bat) 或执行：
   ```powershell
   python main.py
