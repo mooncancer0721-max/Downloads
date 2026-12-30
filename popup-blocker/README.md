@@ -1,5 +1,7 @@
 # Windows 弹窗广告拦截器
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
 基于 Python 3.12、Win32 API（`SetWinEventHook` + 定时兜底扫描）与 Tkinter 打造的轻量桌面弹窗拦截工具。
 
 ## 环境要求与安装
@@ -56,3 +58,7 @@ python main.py --check-env
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+## 许可协议
+
+本项目采用 **[MIT + No Capture License (`MITNC-1.1`)](LICENSE)**（`LicenseRef-MITNC-1.1`，源码可用协议，非 OSI 开源协议）。`NC` 代表 **No Capture** 而非 NonCommercial，普通个人与企业可自由使用、修改与商用，完整条款请参阅 [LICENSE](LICENSE)。
