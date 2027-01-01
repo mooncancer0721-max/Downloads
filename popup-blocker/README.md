@@ -1,12 +1,12 @@
 # Windows 弹窗广告拦截器
 
-[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-1A73E8.svg?logo=github)](https://github.com/mooncancer0721-max/Downloads/releases/tag/v1.0.0)
+[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-1A73E8.svg?logo=github)](https://github.com/mooncancer0721-max/popup-ad-blocker/releases/tag/v1.0.0)
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-EA4335.svg)](LICENSE)
 ![Platform: Windows 10 / 11](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6.svg)
 
 基于 Python 3.12、Win32 API（`SetWinEventHook` + 定时兜底扫描）与 Tkinter 打造的轻量级 Windows 桌面弹窗拦截工具，配备 Google Material Design 风格四色中空丝带盾牌图标与 24 项自动化测试。
 
-> 完整图文介绍、Mermaid 架构图、启发式评分算例、`config.json` 示例、PyInstaller 打包命令与 FAQ 请参阅仓库根目录 **[README.md](https://github.com/mooncancer0721-max/Downloads#readme)**。
+> 完整图文介绍、Mermaid 架构图、启发式评分算例、`config.json` 示例、PyInstaller 打包命令与 FAQ 请参阅仓库根目录 **[README.md](https://github.com/mooncancer0721-max/popup-ad-blocker#readme)**。
 
 ## 环境要求与安装
 
@@ -23,7 +23,7 @@ python main.py --check-env
 
 - **静默启动（推荐，无黑框且默认最小化到托盘）**：双击 [start_silent.vbs](start_silent.vbs)（无参数时自动附加 `--minimized`）
 - **控制台启动**：双击 [start_blocker.bat](start_blocker.bat) 或执行 `python main.py`
-- **免装 Python 独立版**：前往 [GitHub Releases](https://github.com/mooncancer0721-max/Downloads/releases/tag/v1.0.0) 下载 `PopupBlocker.exe`
+- **免装 Python 独立版**：前往 [GitHub Releases](https://github.com/mooncancer0721-max/popup-ad-blocker/releases/tag/v1.0.0) 下载 `PopupBlocker.exe`
 
 ## 常用命令行参数
 

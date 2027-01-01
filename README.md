@@ -233,13 +233,14 @@ python main.py
 
 ```text
 .
+├── .github/workflows/ci.yml         # GitHub Actions：Windows 上自动语法检查 + 运行测试
+├── .gitignore                       # 忽略缓存、打包产物与运行时配置/日志
 ├── assets/
 │   ├── icon-active.png              # 运行中 Google Material Design 图标预览
 │   └── icon-paused.png              # 已暂停 Google Material Design 图标预览
 ├── LICENSE                          # MITNC-1.1 完整协议文本（LicenseRef-MITNC-1.1）
 ├── README.md                        # 仓库主自述文件
-├── popup-blocker-fixed.zip          # 干净源码发行包（13 个文件，含 LICENSE）
-└── popup-blocker/                   # 源码目录
+└── popup-blocker/                   # 源码目录（源码压缩包请到 GitHub Releases 下载）
     ├── LICENSE                      # MITNC-1.1 协议副本
     ├── README.md                    # 源码目录快速说明
     ├── requirements.txt             # 第三方依赖声明

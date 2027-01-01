@@ -729,9 +729,14 @@ class PlatformUtilityTests(unittest.TestCase):
             if tray.HAS_PILLOW and tray.Image is not None:
                 img_a = tray._render_material_shield_image(active=True, size=256)
                 img_p = tray._render_material_shield_image(active=False, size=256)
+                def _pixels(img):
+                    # Pillow >= 12.1 deprecates getdata() in favour of get_flattened_data().
+                    getter = getattr(img, "get_flattened_data", None) or img.getdata
+                    return getter()
+
                 pixels_a = set(
                     p[:3]
-                    for p in img_a.getdata()
+                    for p in _pixels(img_a)
                     if p[3] == 255
                 )
                 # Verify all 4 authentic Google Material brand colors are present
@@ -745,7 +750,7 @@ class PlatformUtilityTests(unittest.TestCase):
                 # Verify paused icon uses two-tone Material Neutral Greys
                 pixels_p = set(
                     p[:3]
-                    for p in img_p.getdata()
+                    for p in _pixels(img_p)
                     if p[3] == 255
                 )
                 self.assertIn((154, 160, 166), pixels_p)  # #9AA0A6

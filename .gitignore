@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# PyInstaller
+build/
+dist/
+*.spec
+app.ico
+
+# Runtime files generated next to main.py
+popup-blocker/config.json
+popup-blocker/config.json.tmp
+popup-blocker/config.corrupt.*.json
+popup-blocker/popup-blocker.log
+
+# Release archives (publish via GitHub Releases instead)
+*.zip
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

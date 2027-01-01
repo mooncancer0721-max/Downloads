@@ -479,23 +479,34 @@ class ConfigStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.path.with_suffix(self.path.suffix + ".tmp")
         payload = json.dumps(config.to_dict(), ensure_ascii=False, indent=2)
-        tmp_path.write_text(payload, encoding="utf-8")
         last_err: Optional[OSError] = None
-        for attempt in range(3):
-            try:
-                os.replace(tmp_path, self.path)
-                return
-            except PermissionError as exc:
-                last_err = exc
-                time.sleep(0.03 * (attempt + 1))
-            except OSError as exc:
-                last_err = exc
-                break
         try:
-            if tmp_path.exists():
-                tmp_path.unlink()
-        except OSError:
-            pass
+            with tmp_path.open("w", encoding="utf-8") as fh:
+                fh.write(payload)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            for attempt in range(3):
+                try:
+                    os.replace(tmp_path, self.path)
+                    return
+                except PermissionError as exc:
+                    # Windows: target may be briefly locked by AV/indexer.
+                    last_err = exc
+                    time.sleep(0.03 * (attempt + 1))
+                except OSError as exc:
+                    last_err = exc
+                    break
+        except OSError as exc:
+            last_err = exc
+        finally:
+            try:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+            except OSError:
+                pass
         if last_err is not None:
             raise last_err
 
