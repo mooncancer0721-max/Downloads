@@ -836,14 +836,14 @@ def build_autostart_command(
 ) -> str:
     is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else bool(frozen)
     if is_frozen:
-        exe = os.path.abspath(executable or sys.executable)
-        cmd = f'"{exe}" --minimized'
-        default_cfg = (Path(exe).resolve().parent / "config.json").resolve()
+        exe_resolved = Path(executable or sys.executable).resolve()
+        cmd = f'"{exe_resolved}" --minimized'
+        default_cfg = (exe_resolved.parent / "config.json").resolve()
     else:
         pythonw = _get_pythonw_path()
-        abs_script = os.path.abspath(script_path)
-        cmd = f'"{pythonw}" "{abs_script}" --minimized'
-        default_cfg = (Path(script_path).resolve().parent / "config.json").resolve()
+        script_resolved = Path(script_path).resolve()
+        cmd = f'"{pythonw}" "{script_resolved}" --minimized'
+        default_cfg = (script_resolved.parent / "config.json").resolve()
     if config_path is not None:
         target_cfg = Path(config_path).resolve()
         if target_cfg != default_cfg:

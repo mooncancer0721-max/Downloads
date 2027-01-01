@@ -87,6 +87,7 @@ def _check_env() -> int:
 
 
 def _run_cli(config_path: Path, dry_run: bool) -> int:
+    _configure_std_streams()
     store = ConfigStore(config_path)
     config = store.load()
 
