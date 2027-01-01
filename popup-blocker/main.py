@@ -142,7 +142,27 @@ def resolve_base_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
+def _configure_std_streams() -> None:
+    """Avoid UnicodeEncodeError when output is redirected on non-UTF-8 Windows code pages."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue  # None under pythonw.exe, or a non-TextIOWrapper replacement
+        try:
+            is_tty = stream.isatty()
+        except Exception:
+            is_tty = False
+        try:
+            if is_tty:
+                reconfigure(errors="replace")
+            else:
+                reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def main() -> int:
+    _configure_std_streams()
     base_dir = resolve_base_dir()
     entry_path = (
         Path(sys.executable).resolve()
